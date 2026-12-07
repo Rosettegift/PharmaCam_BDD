@@ -1,0 +1,208 @@
+// PharmaCam — Projet 3 — Modèle logique
+// À coller sur https://dbdiagram.io pour obtenir le schéma graphique (export PNG/PDF possible)
+
+Project PharmaCam {
+  database_type: 'MySQL'
+  Note: 'Traçabilité des lots et gestion des péremptions — 15 tables métier, 4 de référence, 1 de suivi'
+}
+
+TableGroup referentiel { dci forme_galenique prescripteur seuil_stock }
+TableGroup approvisionnement { fournisseur commande ligne_commande reception ligne_reception }
+TableGroup stock { produit lot stock_lot transfert rappel_lot }
+TableGroup delivrance { patient ordonnance vente ligne_vente }
+TableGroup organisation { pharmacie employe }
+
+Table dci {
+  dci_id int [pk, increment]
+  libelle varchar(150) [not null, unique]
+}
+
+Table forme_galenique {
+  forme_id smallint [pk, increment]
+  libelle varchar(60) [not null, unique]
+}
+
+Table prescripteur {
+  prescripteur_id int [pk, increment]
+  numero_ordre varchar(20) [not null, unique]
+  nom varchar(80) [not null]
+  prenom varchar(80)
+  specialite varchar(80) [not null, default: 'Médecine générale']
+  telephone varchar(20)
+}
+
+Table pharmacie {
+  pharmacie_id smallint [pk, increment]
+  code char(5) [not null, unique]
+  nom varchar(100) [not null, unique]
+  quartier varchar(60) [not null]
+  adresse varchar(200)
+  telephone varchar(20)
+  date_ouverture date [not null, default: `CURRENT_DATE`]
+}
+
+Table employe {
+  employe_id int [pk, increment]
+  pharmacie_id smallint [not null, ref: > pharmacie.pharmacie_id]
+  matricule varchar(12) [not null, unique]
+  nom varchar(80) [not null]
+  prenom varchar(80)
+  fonction varchar(20) [not null, note: 'PHARMACIEN | PREPARATEUR | CAISSIER | GESTIONNAIRE']
+  date_embauche date [not null, default: `CURRENT_DATE`]
+  actif boolean [not null, default: true]
+}
+
+Table fournisseur {
+  fournisseur_id int [pk, increment]
+  raison_sociale varchar(120) [not null, unique]
+  ville varchar(60) [not null, default: 'Douala']
+  telephone varchar(20)
+  email varchar(120)
+  delai_livraison_jours smallint [not null, default: 2]
+}
+
+Table produit {
+  produit_id int [pk, increment]
+  code_cip varchar(13) [not null, unique]
+  nom_commercial varchar(120) [not null]
+  dci_id int [not null, ref: > dci.dci_id]
+  forme_id smallint [not null, ref: > forme_galenique.forme_id]
+  dosage varchar(40) [not null]
+  conditionnement varchar(60) [not null]
+  prix_public decimal(10,2) [not null, note: '> 0, FCFA']
+  sur_ordonnance boolean [not null, default: false]
+  actif boolean [not null, default: true]
+  indexes { (nom_commercial, forme_id, dosage, conditionnement) [unique] }
+}
+
+Table seuil_stock {
+  pharmacie_id smallint [ref: > pharmacie.pharmacie_id]
+  produit_id int [ref: > produit.produit_id]
+  seuil_min int [not null]
+  seuil_max int [not null, note: '> seuil_min']
+  indexes { (pharmacie_id, produit_id) [pk] }
+}
+
+Table lot {
+  lot_id int [pk, increment]
+  produit_id int [not null, ref: > produit.produit_id]
+  numero_lot varchar(30) [not null]
+  date_fabrication date [not null]
+  date_peremption date [not null, note: '> date_fabrication']
+  indexes {
+    (produit_id, numero_lot) [unique]
+    (produit_id, date_peremption) [name: 'ix_lot_produit_peremption']
+    date_peremption [name: 'ix_lot_peremption']
+  }
+}
+
+Table stock_lot {
+  pharmacie_id smallint [ref: > pharmacie.pharmacie_id]
+  lot_id int [ref: > lot.lot_id]
+  quantite int [not null, default: 0, note: '>= 0, maintenu par déclencheurs']
+  date_maj datetime [not null, default: `CURRENT_TIMESTAMP`]
+  indexes {
+    (pharmacie_id, lot_id) [pk]
+    lot_id [name: 'ix_stock_lot_lot']
+  }
+}
+
+Table commande {
+  commande_id int [pk, increment]
+  pharmacie_id smallint [not null, ref: > pharmacie.pharmacie_id]
+  fournisseur_id int [not null, ref: > fournisseur.fournisseur_id]
+  employe_id int [not null, ref: > employe.employe_id]
+  date_commande datetime [not null, default: `CURRENT_TIMESTAMP`]
+  statut varchar(12) [not null, default: 'ENVOYEE']
+}
+
+Table ligne_commande {
+  commande_id int [ref: > commande.commande_id]
+  produit_id int [ref: > produit.produit_id]
+  quantite int [not null]
+  prix_unitaire_neg decimal(10,2) [not null]
+  indexes { (commande_id, produit_id) [pk] }
+}
+
+Table reception {
+  reception_id int [pk, increment]
+  commande_id int [not null, ref: > commande.commande_id]
+  employe_id int [not null, ref: > employe.employe_id]
+  numero_bl varchar(30) [not null]
+  date_reception datetime [not null, default: `CURRENT_TIMESTAMP`]
+  indexes { (commande_id, numero_bl) [unique] }
+}
+
+Table ligne_reception {
+  reception_id int [ref: > reception.reception_id]
+  lot_id int [ref: > lot.lot_id]
+  quantite int [not null]
+  prix_achat_unitaire decimal(10,2) [not null]
+  indexes { (reception_id, lot_id) [pk] }
+}
+
+Table patient {
+  patient_id int [pk, increment]
+  nom varchar(80) [not null]
+  prenom varchar(80)
+  sexe char(1)
+  date_naissance date
+  telephone varchar(20)
+  quartier varchar(60)
+  date_creation datetime [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table ordonnance {
+  ordonnance_id int [pk, increment]
+  patient_id int [not null, ref: > patient.patient_id]
+  prescripteur_id int [not null, ref: > prescripteur.prescripteur_id]
+  date_prescription date [not null]
+  structure_sante varchar(120)
+  indexes { (ordonnance_id, patient_id) [unique] }
+}
+
+Table vente {
+  vente_id int [pk, increment]
+  pharmacie_id smallint [not null, ref: > pharmacie.pharmacie_id]
+  employe_id int [not null, ref: > employe.employe_id]
+  patient_id int [ref: > patient.patient_id, note: 'NULL = vente anonyme']
+  ordonnance_id int [note: 'FK composite (ordonnance_id, patient_id) -> ordonnance']
+  date_vente datetime [not null, default: `CURRENT_TIMESTAMP`]
+  mode_paiement varchar(12) [not null, default: 'ESPECES']
+  statut varchar(8) [not null, default: 'VALIDEE']
+  indexes { (pharmacie_id, date_vente) [name: 'ix_vente_pharmacie_date'] }
+}
+Ref: vente.(ordonnance_id, patient_id) > ordonnance.(ordonnance_id, patient_id)
+
+Table ligne_vente {
+  vente_id int [ref: > vente.vente_id]
+  lot_id int [ref: > lot.lot_id]
+  quantite int [not null]
+  prix_unitaire decimal(10,2) [not null]
+  indexes {
+    (vente_id, lot_id) [pk]
+    lot_id [name: 'ix_ligne_vente_lot']
+  }
+}
+
+Table transfert {
+  transfert_id int [pk, increment]
+  lot_id int [not null, ref: > lot.lot_id]
+  pharmacie_source smallint [not null, ref: > pharmacie.pharmacie_id]
+  pharmacie_dest smallint [not null, ref: > pharmacie.pharmacie_id]
+  quantite int [not null]
+  employe_id int [not null, ref: > employe.employe_id]
+  date_envoi datetime [not null, default: `CURRENT_TIMESTAMP`]
+  date_reception datetime
+  statut varchar(10) [not null, default: 'EN_TRANSIT', note: 'EN_TRANSIT | RECU | ANNULE']
+}
+
+Table rappel_lot {
+  rappel_id int [pk, increment]
+  lot_id int [not null, ref: > lot.lot_id]
+  date_alerte datetime [not null, default: `CURRENT_TIMESTAMP`]
+  origine varchar(80) [not null]
+  motif varchar(300) [not null]
+  statut varchar(8) [not null, default: 'OUVERT']
+  employe_id int [not null, ref: > employe.employe_id]
+}
